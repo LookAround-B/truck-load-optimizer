@@ -1,0 +1,170 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  admin
+  manager
+  viewer
+}
+
+enum PriorityLevel {
+  VIP
+  High
+  Normal
+  Low
+}
+
+enum OrderStatus {
+  pending
+  partial
+  delivered
+  cancelled
+}
+
+enum TruckType {
+  A
+  B
+  MULTI
+}
+
+enum PlanStatus {
+  OPTIMIZED
+  PARTIALLY_OPTIMIZED
+  INFEASIBLE
+  DRAFT
+  CONFIRMED
+  EMPTY
+}
+
+model User {
+  id             String      @id @default(cuid())
+  username       String      @unique
+  name           String?
+  email          String?     @unique
+  password_hash  String
+  role           UserRole    @default(viewer)
+  created_at     DateTime    @default(now())
+  updated_at     DateTime    @updatedAt
+  accounts       Account[]
+  sessions       Session[]
+
+  @@map("users")
+}
+
+model Account {
+  id                 String  @id @default(cuid())
+  userId             String
+  type               String
+  provider           String
+  providerAccountId  String
+  refresh_token      String?
+  access_token       String?
+  expires_at         Int?
+  token_type         String?
+  scope              String?
+  id_token           String?
+  session_state      String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@map("accounts")
+}
+
+model Session {
+  id            String   @id @default(cuid())
+  sessionToken  String   @unique
+  userId        String
+  expires       DateTime
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("sessions")
+}
+
+model VerificationToken {
+  identifier  String
+  token       String   @unique
+  expires     DateTime
+
+  @@unique([identifier, token])
+  @@map("verification_tokens")
+}
+
+model Order {
+  order_id            String        @id @default(uuid()) @db.Uuid
+  customer_name       String
+  area                String
+  plants_ordered      Int
+  plants_remaining    Int
+  delivery_date       DateTime      @db.Date
+  price_per_plant     Decimal?      @db.Decimal(10, 2)
+  total_amount        Decimal?      @db.Decimal(12, 2)
+  advance_payment     Decimal       @default(0) @db.Decimal(12, 2)
+  status              OrderStatus   @default(pending)
+  split_count         Int           @default(0)
+  do_not_split        Boolean       @default(false)
+  priority_level      PriorityLevel @default(Normal)
+  max_split_override  Int?
+  notes               String?
+  created_at          DateTime      @default(now())
+  updated_at          DateTime      @updatedAt
+  allocations         Allocation[]
+
+  @@index([delivery_date, status])
+  @@index([priority_level])
+  @@map("orders")
+}
+
+model LoadPlan {
+  plan_id             String       @id @default(uuid()) @db.Uuid
+  plan_date           DateTime     @db.Date
+  truck_type          TruckType
+  truck_index         Int          @default(0)
+  truck_capacity      Int
+  total_allocated     Int          @default(0)
+  unused_capacity     Int          @default(0)
+  plan_status         PlanStatus   @default(DRAFT)
+  plan_version        Int          @default(1)
+  is_confirmed        Boolean      @default(false)
+  reasoning_log       Json         @default("[]")
+  optimizer_metrics   Json         @default("{}")
+  composite_score     Float        @default(0)
+  confirmed_by        String?
+  confirmed_at        DateTime?
+  created_at          DateTime     @default(now())
+  updated_at          DateTime     @updatedAt
+  allocations         Allocation[]
+
+  @@index([plan_date, is_confirmed])
+  @@unique([plan_date, plan_version, truck_index])
+  @@map("load_plans")
+}
+
+model Allocation {
+  allocation_id       String     @id @default(uuid()) @db.Uuid
+  order_id            String     @db.Uuid
+  load_plan_id        String     @db.Uuid
+  delivery_date       DateTime   @db.Date
+  truck_type          TruckType
+  truck_index         Int        @default(0)
+  plants_allocated    Int
+  is_borrow           Boolean    @default(false)
+  is_deferral         Boolean    @default(false)
+  split_reason        String?
+  confirmed_by        String?
+  confirmed_at        DateTime?
+  created_at          DateTime   @default(now())
+  order               Order      @relation(fields: [order_id], references: [order_id], onDelete: Restrict)
+  load_plan           LoadPlan   @relation(fields: [load_plan_id], references: [plan_id], onDelete: Restrict)
+
+  @@index([delivery_date])
+  @@index([order_id])
+  @@index([load_plan_id])
+  @@map("allocations")
+}
